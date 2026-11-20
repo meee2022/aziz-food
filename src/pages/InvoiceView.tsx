@@ -56,8 +56,7 @@ export default function InvoiceView() {
     try {
       const blob = await elementToPdfBlob(sheetRef.current);
       const file = `${nameEn.replace(/\s+/g, "-")}-${inv.number}.pdf`;
-      const caption = `${nameAr}\n${t("فاتورة", "Invoice")} ${inv.number} — ${inv.customerName}\n${t("الإجمالي", "Total")}: ${money(inv.total)}`;
-      const res = await sharePdf(blob, file, { title: `${t("فاتورة", "Invoice")} ${inv.number}`, text: caption });
+      const res = await sharePdf(blob, file);
       if (res === "downloaded") alert(t("جهازك لا يدعم المشاركة المباشرة — نُزّل ملف الـ PDF، أرفقه في واتساب يدويًا.", "Your device can't share directly — the PDF was downloaded; attach it in WhatsApp manually."));
     } catch (e) {
       alert(t("تعذّر توليد ملف الـ PDF", "Could not generate the PDF"));

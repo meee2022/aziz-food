@@ -707,7 +707,7 @@ function SpecialPrices({ customerId, customer, customers, copyFrom, setCopyFrom,
     try {
       const blob = await elementToPdfBlob(sheetRef.current);
       const name = `Prices-${String(customer?.name ?? "").trim().replace(/\s+/g, "-")}-${today()}.pdf`;
-      await sharePdf(blob, name, { title: t("قائمة الأسعار", "Price list"), text: customer?.name });
+      await sharePdf(blob, name);
     } catch (e: any) { alert(t("تعذّر إنشاء PDF: ", "PDF failed: ") + (e?.message ?? e)); }
     finally { setPdfBusy(false); }
   };

@@ -145,12 +145,13 @@ export async function elementToPdfBlob(el: HTMLElement): Promise<Blob> {
  * يشارك الـ PDF عبر قائمة مشاركة النظام (واتساب على الموبايل) إن كانت مدعومة،
  * وإلا ينزّل الملف (على الكمبيوتر غالبًا). يُرجع ما حدث فعلًا.
  */
-export async function sharePdf(blob: Blob, fileName: string, opts: { title?: string; text?: string } = {}): Promise<"shared" | "cancelled" | "downloaded"> {
+export async function sharePdf(blob: Blob, fileName: string): Promise<"shared" | "cancelled" | "downloaded"> {
   const file = new File([blob], fileName, { type: "application/pdf" });
   const nav: any = navigator;
   if (nav.canShare && nav.canShare({ files: [file] })) {
     try {
-      await nav.share({ files: [file], title: opts.title, text: opts.text });
+      // الملف وحده بدون نص — وإلا واتساب يرسل النص كرسالة منفصلة قبل الملف
+      await nav.share({ files: [file] });
       return "shared";
     } catch (e: any) {
       if (e?.name === "AbortError") return "cancelled"; // المستخدم أغلق القائمة
