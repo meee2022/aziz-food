@@ -5,6 +5,7 @@ import { api } from "../../convex/_generated/api";
 import { useT, useLang } from "../lib/i18n";
 import { money, formatDate } from "../lib/format";
 import { PageHeader, Icon, Spinner, Empty } from "../components/ui";
+import { InvoiceQuickShare } from "./InvoiceView";
 
 const STATUS: Record<string, [string, string, string]> = {
   draft: ["مسودة", "Draft", "badge-warning"],
@@ -19,6 +20,7 @@ export default function Invoices() {
   // فروع مختارة (فارغة = كل الفروع). "__none" = فواتير بدون فرع.
   const [selBranches, setSelBranches] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
+  const [sharingId, setSharingId] = useState<string | null>(null);
   const all = useQuery(api.invoices.list, status ? { status: status as any } : {});
 
   const toggleBranch = (b: string) =>
@@ -92,7 +94,7 @@ export default function Invoices() {
           <thead>
             <tr>
               <th>{t("رقم", "No.")}</th><th>{t("العميل", "Customer")}</th><th>{t("الفرع", "Branch")}</th><th>{t("التاريخ", "Date")}</th>
-              <th>{t("الأصناف", "Items")}</th><th>{t("الصافي", "Total")}</th><th>{t("الربح", "Profit")}</th><th>{t("الحالة", "Status")}</th>
+              <th>{t("الأصناف", "Items")}</th><th>{t("الصافي", "Total")}</th><th>{t("الربح", "Profit")}</th><th>{t("الحالة", "Status")}</th><th>{t("واتساب", "WhatsApp")}</th>
             </tr>
           </thead>
           <tbody>
@@ -109,12 +111,20 @@ export default function Invoices() {
                   <span className={"pill " + STATUS[inv.status][2]}>{t(STATUS[inv.status][0], STATUS[inv.status][1])}</span>
                   {inv.belowCost && <span title={t("بيع بأقل من التكلفة", "Below cost")} className="text-danger" style={{ marginInlineStart: 4, color: "var(--danger)" }}><Icon name="alert" size={13} /></span>}
                 </td>
+                <td>
+                  <button className="btn-ghost" style={{ padding: "5px 10px", color: "#0a7c3f" }} disabled={!!sharingId}
+                    title={t("إرسال PDF واتساب", "Send PDF on WhatsApp")}
+                    onClick={(e) => { e.stopPropagation(); setSharingId(inv._id); }}>
+                    {sharingId === inv._id ? "…" : <Icon name="whatsapp" size={16} />}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
         {invoices.length === 0 && <Empty text={t("لا فواتير", "No invoices")} icon="invoice" />}
       </div>
+      {sharingId && <InvoiceQuickShare id={sharingId} onDone={() => setSharingId(null)} />}
     </div>
   );
 }

@@ -53,14 +53,8 @@ export default function InvoiceView() {
   const sharePdfInvoice = async () => {
     if (!sheetRef.current) return;
     setSharing(true);
-    try {
-      const blob = await elementToPdfBlob(sheetRef.current);
-      const file = `${nameEn.replace(/\s+/g, "-")}-${inv.number}.pdf`;
-      const res = await sharePdf(blob, file);
-      if (res === "downloaded") alert(t("جهازك لا يدعم المشاركة المباشرة — نُزّل ملف الـ PDF، أرفقه في واتساب يدويًا.", "Your device can't share directly — the PDF was downloaded; attach it in WhatsApp manually."));
-    } catch (e) {
-      alert(t("تعذّر توليد ملف الـ PDF", "Could not generate the PDF"));
-    } finally { setSharing(false); }
+    await shareInvoiceSheet(sheetRef.current, inv, s, t);
+    setSharing(false);
   };
 
   // حفظ الفاتورة كـ PDF: نصوّر ورقة الفاتورة كما تظهر على الشاشة (بألوانها) وننزّلها مباشرة.
@@ -125,7 +119,27 @@ export default function InvoiceView() {
         <button className="btn-danger" onClick={() => confirm(t("حذف الفاتورة نهائيًا؟ لا يمكن التراجع.", "Delete invoice permanently? Cannot be undone.")) && removeInvoice({ id: inv._id, by: user?.name }).then(() => navigate("/invoices"))}><Icon name="trash" size={16} /> {t("حذف", "Delete")}</button>
       </div>
 
-      {/* ورقة الفاتورة (مطابقة لقالب MADAME TRADING) */}
+      <InvoiceSheet inv={inv} s={s} sheetRef={sheetRef} />
+
+      <style>{`
+        @media print {
+          .invoice-sheet { box-shadow: none !important; border: none !important; max-width: 100% !important; padding: 0 !important; page-break-inside: avoid; zoom: ${printZoom}; }
+          .invoice-sheet .inv-table td { height: 22px !important; padding: 3px 8px !important; }
+          .invoice-sign { margin-top: 14px !important; }
+          .invoice-sheet { font-size: 12px; }
+        }
+      `}</style>
+    </div>
+  );
+}
+
+/** ورقة الفاتورة (مطابقة لقالب MADAME TRADING) — تُستخدم في صفحة الفاتورة وفي المشاركة من قائمة الفواتير */
+export function InvoiceSheet({ inv, s, sheetRef }: { inv: any; s: any; sheetRef: React.RefObject<HTMLDivElement> }) {
+  const t = useT(); const { lang } = useLang();
+  const nameEn = s.companyNameEn || "MADAME TRADING";
+  const nameAr = s.companyName || "مدم مي للتجارة";
+  return (
+    <>
       <div ref={sheetRef} className="invoice-sheet" style={{ maxWidth: 820, margin: "0 auto", background: "#fff", borderRadius: 12, padding: "18px 22px", boxShadow: "0 10px 30px -12px rgba(0,0,0,.15)", border: "1px solid var(--border)" }}>
         {/* الترويسة ثنائية اللغة */}
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid var(--primary)", paddingBottom: 8 }}>
@@ -232,19 +246,43 @@ export default function InvoiceView() {
         </div>
         {inv.approvedAt && <div className="text-muted no-print" style={{ fontSize: 11, marginTop: 8, textAlign: "center" }}>{t("اعتُمدت", "Approved")}: {formatDateTime(inv.approvedAt, lang)} {inv.approvedBy ? `— ${inv.approvedBy}` : ""}</div>}
       </div>
-
       <style>{`
         .inv-table th, .inv-table td { border: 1px solid #d9cfc0; padding: 5px 8px; }
         .inv-table thead th { background: var(--primary); color: var(--accent-light); }
         /* الفواصل على كل خلية — الحدّ الخارجي يخفيه overflow:hidden فيصحّ مع أي عدد أعمدة */
         .inv-meta > div { border-bottom: 1px solid var(--border); border-inline-end: 1px solid var(--border); }
-        @media print {
-          .invoice-sheet { box-shadow: none !important; border: none !important; max-width: 100% !important; padding: 0 !important; page-break-inside: avoid; zoom: ${printZoom}; }
-          .invoice-sheet .inv-table td { height: 22px !important; padding: 3px 8px !important; }
-          .invoice-sign { margin-top: 14px !important; }
-          .invoice-sheet { font-size: 12px; }
-        }
       `}</style>
+    </>
+  );
+}
+
+/** يشارك ملف PDF للفاتورة (واتساب) — الملف وحده بدون رسالة نصية */
+export async function shareInvoiceSheet(el: HTMLElement, inv: any, s: any, t: (ar: string, en: string) => string) {
+  try {
+    const blob = await elementToPdfBlob(el);
+    const res = await sharePdf(blob, `${(s.companyNameEn || "MADAME TRADING").replace(/\s+/g, "-")}-${inv.number}.pdf`);
+    if (res === "downloaded") alert(t("جهازك لا يدعم المشاركة المباشرة — نُزّل ملف الـ PDF، أرفقه في واتساب يدويًا.", "Your device can't share directly — the PDF was downloaded; attach it in WhatsApp manually."));
+  } catch {
+    alert(t("تعذّر توليد ملف الـ PDF", "Could not generate the PDF"));
+  }
+}
+
+/** يرسم الفاتورة خارج الشاشة ويشاركها فور تحميلها — لزر واتساب في قائمة الفواتير */
+export function InvoiceQuickShare({ id, onDone }: { id: string; onDone: () => void }) {
+  const t = useT();
+  const inv = useQuery(api.invoices.get, { id: id as any });
+  const settings = useQuery(api.settings.all, {});
+  const ref = useRef<HTMLDivElement>(null);
+  const started = useRef(false);
+  useEffect(() => {
+    if (inv === null) return onDone();
+    if (!inv || !settings || !ref.current || started.current) return;
+    started.current = true;
+    shareInvoiceSheet(ref.current, inv, settings, t).finally(onDone);
+  }, [inv, settings]);
+  return (
+    <div aria-hidden style={{ position: "fixed", left: -10000, top: 0, width: 820 }}>
+      {inv && settings && <InvoiceSheet inv={inv} s={settings} sheetRef={ref} />}
     </div>
   );
 }
