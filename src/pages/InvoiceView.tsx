@@ -5,7 +5,7 @@ import { api } from "../../convex/_generated/api";
 import { useT, useLang } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
 import { money, num, formatDate, formatDateTime, amountInWordsEn, waPhone } from "../lib/format";
-import { invoiceToWord, invoiceToExcel, elementToPdfBlob, sharePdf, downloadPdf } from "../lib/docExport";
+import { invoiceToWord, invoiceToExcel, elementToPdfBlob, sharePdf, sharePdfs, downloadPdf } from "../lib/docExport";
 import { Icon, Spinner, Empty } from "../components/ui";
 
 export default function InvoiceView() {
@@ -64,7 +64,7 @@ export default function InvoiceView() {
     setSharing(true);
     try {
       const blob = await elementToPdfBlob(sheetRef.current);
-      downloadPdf(blob, `${nameEn.replace(/\s+/g, "-")}-${inv.number}.pdf`);
+      downloadPdf(blob, invoiceFileName(inv, s));
     } catch (e) {
       alert(t("تعذّر توليد ملف الـ PDF", "Could not generate the PDF"));
     } finally { setSharing(false); }
@@ -256,11 +256,16 @@ export function InvoiceSheet({ inv, s, sheetRef }: { inv: any; s: any; sheetRef:
   );
 }
 
+/** اسم ملف الفاتورة: MADAME-TRADING-2693-2026-11-19.pdf (الرقم والتاريخ) */
+export function invoiceFileName(inv: any, s: any) {
+  return `${(s.companyNameEn || "MADAME TRADING").replace(/\s+/g, "-")}-${inv.number}-${inv.date}.pdf`;
+}
+
 /** يشارك ملف PDF للفاتورة (واتساب) — الملف وحده بدون رسالة نصية */
 export async function shareInvoiceSheet(el: HTMLElement, inv: any, s: any, t: (ar: string, en: string) => string) {
   try {
     const blob = await elementToPdfBlob(el);
-    const res = await sharePdf(blob, `${(s.companyNameEn || "MADAME TRADING").replace(/\s+/g, "-")}-${inv.number}.pdf`);
+    const res = await sharePdf(blob, invoiceFileName(inv, s));
     if (res === "downloaded") alert(t("جهازك لا يدعم المشاركة المباشرة — نُزّل ملف الـ PDF، أرفقه في واتساب يدويًا.", "Your device can't share directly — the PDF was downloaded; attach it in WhatsApp manually."));
   } catch {
     alert(t("تعذّر توليد ملف الـ PDF", "Could not generate the PDF"));
@@ -285,6 +290,79 @@ export function InvoiceQuickShare({ id, onDone }: { id: string; onDone: () => vo
       {inv && settings && <InvoiceSheet inv={inv} s={settings} sheetRef={ref} />}
     </div>
   );
+}
+
+/**
+ * مشاركة عدة فواتير في رسالة واحدة: يرسمها خارج الشاشة، يجهّز ملفات الـ PDF، ثم يعرض زر «إرسال».
+ * الإرسال بضغطة منفصلة لأن المتصفح يرفض فتح المشاركة إذا طال التجهيز بعد الضغطة الأولى.
+ */
+export function InvoiceBatchShare({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+  const t = useT();
+  const settings = useQuery(api.settings.all, {});
+  const sheets = useRef(new Map<string, { el: HTMLDivElement; inv: any }>());
+  const [ready, setReady] = useState(0);
+  const [pdfs, setPdfs] = useState<{ blob: Blob; name: string }[] | null>(null);
+  const started = useRef(false);
+
+  const onSheet = (id: string, el: HTMLDivElement, inv: any) => {
+    if (sheets.current.has(id)) return;
+    sheets.current.set(id, { el, inv });
+    setReady(sheets.current.size);
+  };
+
+  useEffect(() => {
+    if (!settings || ready < ids.length || started.current) return;
+    started.current = true;
+    (async () => {
+      try {
+        const out: { blob: Blob; name: string }[] = [];
+        for (const id of ids) { // بالترتيب وواحدة تلو الأخرى: الالتقاط ثقيل على الجهاز
+          const { el, inv } = sheets.current.get(id)!;
+          out.push({ blob: await elementToPdfBlob(el), name: invoiceFileName(inv, settings) });
+        }
+        setPdfs(out);
+      } catch {
+        alert(t("تعذّر توليد ملف الـ PDF", "Could not generate the PDF"));
+        onDone();
+      }
+    })();
+  }, [settings, ready]);
+
+  const send = async () => {
+    const res = await sharePdfs(pdfs!);
+    if (res === "downloaded") alert(t("جهازك لا يدعم المشاركة المباشرة — نُزّلت الملفات، أرفقها في واتساب يدويًا.", "Your device can't share directly — the files were downloaded; attach them in WhatsApp manually."));
+    if (res !== "cancelled") onDone();
+  };
+
+  return (
+    <>
+      <div aria-hidden style={{ position: "fixed", left: -10000, top: 0, width: 820 }}>
+        {settings && ids.map((id) => <BatchSheet key={id} id={id} s={settings} onSheet={onSheet} />)}
+      </div>
+      <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", display: "grid", placeItems: "center", zIndex: 50, padding: 16 }}>
+        <div className="card" style={{ maxWidth: 360, width: "100%", textAlign: "center", padding: 24 }}>
+          <div className="icon-orb icon-orb-accent" style={{ margin: "0 auto 12px", color: "#0a7c3f" }}><Icon name="whatsapp" size={22} /></div>
+          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 6 }}>
+            {pdfs ? t(`${pdfs.length} فاتورة جاهزة`, `${pdfs.length} invoices ready`) : t(`جارٍ تجهيز ${ids.length} فاتورة…`, `Preparing ${ids.length} invoices…`)}
+          </div>
+          <div className="text-muted" style={{ fontSize: 13, marginBottom: 16 }}>
+            {pdfs ? t("اضغط إرسال واختر واتساب والعميل", "Press send, then pick WhatsApp and the contact") : t("لحظات…", "A moment…")}
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+            <button className="btn-primary" disabled={!pdfs} onClick={send}><Icon name="whatsapp" size={16} /> {t("إرسال", "Send")}</button>
+            <button className="btn-ghost" onClick={onDone}>{t("إلغاء", "Cancel")}</button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function BatchSheet({ id, s, onSheet }: { id: string; s: any; onSheet: (id: string, el: HTMLDivElement, inv: any) => void }) {
+  const inv = useQuery(api.invoices.get, { id: id as any });
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (inv && ref.current) onSheet(id, ref.current, inv); }, [inv]);
+  return inv ? <InvoiceSheet inv={inv} s={s} sheetRef={ref} /> : null;
 }
 
 function MetaRow({ labelAr, labelEn, value, strong }: { labelAr: string; labelEn: string; value: string; strong?: boolean }) {

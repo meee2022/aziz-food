@@ -83,12 +83,14 @@ export async function elementToPdfBlob(el: HTMLElement): Promise<Blob> {
     }
   }
   const fontFamily = getComputedStyle(el).fontFamily;
+  // علامة على العنصر الملتقط لنجده في النسخة حتى لو في الصفحة أكثر من ورقة فاتورة
+  el.setAttribute("data-capture", "1");
   const canvas = await html2canvas(el, {
     scale: 2, backgroundColor: "#ffffff", useCORS: true,
     ignoreElements: (e) => (e as HTMLElement).classList?.contains("no-print"), // لا تلتقط كتلة الربح الداخلية
     onclone: async (doc) => {
       doc.documentElement.style.cssText += ";" + rootVars.join(";");
-      const target = doc.querySelector<HTMLElement>(`.${Array.from(el.classList).join(".")}`) ?? doc.body;
+      const target = doc.querySelector<HTMLElement>("[data-capture]") ?? doc.body;
       target.style.fontFamily = fontFamily;
       doc.body.style.fontFamily = fontFamily;
       // الخطوط مضمّنة كـ data URI (انظر fontFaceCssWithDataUris) — نحقنها آخر <head> لتغلب القواعد
@@ -112,7 +114,7 @@ export async function elementToPdfBlob(el: HTMLElement): Promise<Blob> {
         if (arabic.test(n.textContent ?? "")) n.textContent = (n.textContent ?? "").replace(/ +/g, " ");
       }
     },
-  });
+  }).finally(() => el.removeAttribute("data-capture"));
   const img = canvas.toDataURL("image/jpeg", 0.92);
   const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
   const margin = 8;
@@ -146,19 +148,24 @@ export async function elementToPdfBlob(el: HTMLElement): Promise<Blob> {
  * وإلا ينزّل الملف (على الكمبيوتر غالبًا). يُرجع ما حدث فعلًا.
  */
 export async function sharePdf(blob: Blob, fileName: string): Promise<"shared" | "cancelled" | "downloaded"> {
-  const file = new File([blob], fileName, { type: "application/pdf" });
+  return sharePdfs([{ blob, name: fileName }]);
+}
+
+/** نفس sharePdf لعدة ملفات دفعة واحدة (عدة فواتير في رسالة واحدة) */
+export async function sharePdfs(pdfs: { blob: Blob; name: string }[]): Promise<"shared" | "cancelled" | "downloaded"> {
+  const files = pdfs.map((p) => new File([p.blob], p.name, { type: "application/pdf" }));
   const nav: any = navigator;
-  if (nav.canShare && nav.canShare({ files: [file] })) {
+  if (nav.canShare && nav.canShare({ files })) {
     try {
-      // الملف وحده بدون نص — وإلا واتساب يرسل النص كرسالة منفصلة قبل الملف
-      await nav.share({ files: [file] });
+      // الملفات وحدها بدون نص — وإلا واتساب يرسل النص كرسالة منفصلة قبل الملف
+      await nav.share({ files });
       return "shared";
     } catch (e: any) {
       if (e?.name === "AbortError") return "cancelled"; // المستخدم أغلق القائمة
       // غير مدعوم فعليًا → ننزّل
     }
   }
-  download(blob, fileName, "application/pdf");
+  for (const p of pdfs) download(p.blob, p.name, "application/pdf");
   return "downloaded";
 }
 
