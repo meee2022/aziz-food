@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useAuthedQuery as useQuery, useAuthedMutation as useMutation } from "../lib/authedConvex";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { api } from "../../convex/_generated/api";
@@ -334,7 +335,9 @@ export function InvoiceBatchShare({ ids, onDone }: { ids: string[]; onDone: () =
     if (res !== "cancelled") onDone();
   };
 
-  return (
+  // portal إلى body: الصفحة داخل .animate-in (transform) فيصير position:fixed نسبيًا للقائمة الطويلة
+  // وتظهر النافذة في منتصف القائمة بعيدًا عن الشاشة بدل منتصف الشاشة.
+  return createPortal(
     <>
       <div aria-hidden style={{ position: "fixed", left: -10000, top: 0, width: 820 }}>
         {settings && ids.map((id) => <BatchSheet key={id} id={id} s={settings} onSheet={onSheet} />)}
@@ -354,7 +357,8 @@ export function InvoiceBatchShare({ ids, onDone }: { ids: string[]; onDone: () =
           </div>
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 
